@@ -1,17 +1,24 @@
 package rw.autotrack.autotrack360.sales;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import rw.autotrack.autotrack360.inventory.InventoryItem;
 import rw.autotrack.autotrack360.inventory.InventoryService;
 import rw.autotrack.autotrack360.inventory.InventoryStatus;
 import rw.autotrack.autotrack360.notification.EmailService;
 import rw.autotrack.autotrack360.notification.SmsService;
+import rw.autotrack.autotrack360.user.Role;
+import rw.autotrack.autotrack360.user.User;
+import rw.autotrack.autotrack360.user.UserRepository;
 import rw.autotrack.autotrack360.vehicle.Vehicle;
 import rw.autotrack.autotrack360.vehicle.VehicleService;
 import rw.autotrack.autotrack360.vehicle.VehicleStatus;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -20,6 +27,7 @@ public class SaleService {
 
     private final SaleRepository saleRepository;
     private final CustomerRepository customerRepository;
+    private final UserRepository userRepository;
     private final VehicleService vehicleService;
     private final InventoryService inventoryService;
     private final SmsService smsService;
@@ -38,9 +46,15 @@ public class SaleService {
     }
 
     public SaleDTOs.SaleDTO createSale(SaleDTOs.CreateSaleRequest req) {
-        Customer customer = customerRepository.findById(req.getCustomerId())
-                .orElseThrow(() -> new RuntimeException("Customer not found"));
+        Customer customer = resolveCustomer(req.getCustomerId());
         Vehicle vehicle = vehicleService.getEntity(req.getVehicleId());
+
+        if (vehicle.getStatus() != VehicleStatus.AVAILABLE) {
+            throw new RuntimeException("This vehicle is not available for purchase");
+        }
+        if (saleRepository.existsByVehicleId(vehicle.getId())) {
+            throw new RuntimeException("This vehicle has already been ordered");
+        }
 
         Sale sale = Sale.builder()
                 .customer(customer)
@@ -99,7 +113,43 @@ public class SaleService {
     }
 
     public List<SaleDTOs.SaleDTO> findAll() {
+        User currentUser = getCurrentUser().orElse(null);
+        if (currentUser != null && currentUser.getRole() == Role.CUSTOMER) {
+            return customerRepository.findByEmail(currentUser.getEmail())
+                    .map(c -> saleRepository.findByCustomerId(c.getId()).stream()
+                            .map(SaleDTOs.SaleDTO::from).collect(Collectors.toList()))
+                    .orElse(Collections.emptyList());
+        }
         return saleRepository.findAll().stream().map(SaleDTOs.SaleDTO::from).collect(Collectors.toList());
+    }
+
+    private Customer resolveCustomer(Long customerId) {
+        if (customerId != null) {
+            return customerRepository.findById(customerId)
+                    .orElseThrow(() -> new RuntimeException("Customer not found"));
+        }
+
+        User user = getCurrentUser()
+                .orElseThrow(() -> new RuntimeException("Customer ID is required"));
+
+        if (user.getRole() != Role.CUSTOMER) {
+            throw new RuntimeException("Customer ID is required");
+        }
+
+        return customerRepository.findByEmail(user.getEmail())
+                .orElseGet(() -> customerRepository.save(Customer.builder()
+                        .name(user.getName())
+                        .email(user.getEmail())
+                        .phone(user.getPhone())
+                        .build()));
+    }
+
+    private Optional<User> getCurrentUser() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || auth.getName() == null) {
+            return Optional.empty();
+        }
+        return userRepository.findByEmail(auth.getName());
     }
 
     public SaleDTOs.SaleDTO findById(Long id) {

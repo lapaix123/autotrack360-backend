@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import rw.autotrack.autotrack360.sales.SaleRepository;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -17,6 +18,7 @@ public class VehicleService {
 
     private final VehicleRepository vehicleRepository;
     private final VehicleImageRepository vehicleImageRepository;
+    private final SaleRepository saleRepository;
 
     @Value("${app.upload.dir}")
     private String uploadDir;
@@ -44,6 +46,14 @@ public class VehicleService {
 
     public List<VehicleDTO> findAll() {
         return vehicleRepository.findAll().stream().map(VehicleDTO::from).collect(Collectors.toList());
+    }
+
+    public List<VehicleDTO> findAvailableForSale() {
+        return vehicleRepository.findAll().stream()
+                .filter(v -> v.getStatus() == VehicleStatus.AVAILABLE)
+                .filter(v -> !saleRepository.existsByVehicleId(v.getId()))
+                .map(VehicleDTO::from)
+                .collect(Collectors.toList());
     }
 
     public VehicleDTO findById(Long id) {

@@ -24,7 +24,12 @@ public class VehicleController {
     }
 
     @GetMapping
-    public ResponseEntity<List<VehicleDTO>> getAll(@RequestParam(required = false) VehicleStatus status) {
+    public ResponseEntity<List<VehicleDTO>> getAll(
+            @RequestParam(required = false) VehicleStatus status,
+            @RequestParam(required = false, defaultValue = "false") boolean forSale) {
+        if (forSale) {
+            return ResponseEntity.ok(vehicleService.findAvailableForSale());
+        }
         if (status != null) {
             return ResponseEntity.ok(vehicleService.findAll().stream()
                     .filter(v -> v.getStatus() == status).toList());
